@@ -1,0 +1,11 @@
+{
+  "name": "ai-caller",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": { "start": "node server.js" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.60.0",
+    "express": "^4.19.2",
+    "twilio": "^5.3.0"
+  }
+}
