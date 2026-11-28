@@ -2,6 +2,7 @@ import express from "express";
 import twilio from "twilio";
 import Anthropic from "@anthropic-ai/sdk";
 import page from "./page.js";
+import voicePage from "./voicepage.js";
 
 const {
   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER,
@@ -20,7 +21,21 @@ const SYSTEM = `إنت مساعد صوتي ذكي بتتكلم مع المستخ
 const app = express();
 app.use(express.urlencoded({ extended: false }));
 app.use(express.json());
-app.get("/", (req, res) => res.type("html").send(page));
+app.get("/", (req, res) => res.type("html").send(voicePage));
+app.get("/phone", (req, res) => res.type("html").send(page));
+
+app.post("/api/chat", async (req, res) => {
+  const { password, messages } = req.body;
+  if (!APP_PASSWORD || password !== APP_PASSWORD) return res.status(401).json({ error: "الباسورد غلط" });
+  if (!ANTHROPIC_API_KEY) return res.status(500).json({ error: "مفتاح Anthropic مش متضبط على السيرفر" });
+  const msgs = (Array.isArray(messages) ? messages : []).filter((m) => m && ["user", "assistant"].includes(m.role) && typeof m.content === "string").slice(-12);
+  if (!msgs.length || msgs[0].role !== "user") return res.status(400).json({ error: "رسالة غير صالحة" });
+  try {
+    const anthropic = new Anthropic({ apiKey: ANTHROPIC_API_KEY });
+    const r = await anthropic.messages.create({ model: CLAUDE_MODEL, max_tokens: 300, system: SYSTEM, messages: msgs });
+    res.json({ reply: r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim() });
+  } catch (e) { console.error(e.message); res.status(500).json({ error: "حصلت مشكلة في الاتصال بالذكاء الاصطناعي" }); }
+});
 
 const sayOpts = { voice: VOICE, language: "ar-XA" };
 const baseUrl = (req) => `https://${req.get("x-forwarded-host") || req.get("host")}`;

@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>كلّمني | مساعد صوتي بالذكاء الاصطناعي</title>
+<style>
+  :root{--bg:#0f1220;--card:#181c30;--ac:#6c8cff;--tx:#eef0f8;--mut:#98a0bd}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 30% 20%,#1b2150,var(--bg));color:var(--tx);font-family:system-ui,"Segoe UI",Tahoma,sans-serif}
+  .card{width:min(94vw,460px);background:var(--card);padding:28px;border-radius:24px;box-shadow:0 20px 60px #0008;text-align:center}
+  .orb{width:96px;height:96px;margin:0 auto 14px;border-radius:50%;background:conic-gradient(#6c8cff,#b06cff,#6cffd9,#6c8cff);transition:transform .2s}
+  .orb.listen{animation:spin 2s linear infinite;box-shadow:0 0 40px #6cffd9aa}
+  .orb.think{animation:spin 0.8s linear infinite}
+  .orb.speak{animation:pulse .7s ease-in-out infinite;box-shadow:0 0 40px #b06cffaa}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes pulse{50%{transform:scale(1.15)}}
+  h1{font-size:1.45rem;margin:.2rem 0}
+  p{color:var(--mut);margin:.2rem 0 1rem}
+  input{width:100%;padding:13px;margin-bottom:12px;border-radius:14px;border:1px solid #2a3050;background:#10142a;color:var(--tx);font-size:1rem;text-align:center}
+  button{width:100%;padding:15px;border:0;border-radius:14px;background:var(--ac);color:#fff;font-size:1.05rem;font-weight:700;cursor:pointer}
+  button.stop{background:#e5484d}
+  #status{min-height:1.5em;margin:12px 0;color:var(--mut)}
+  #log{max-height:210px;overflow:auto;text-align:right;font-size:.95rem;display:flex;flex-direction:column;gap:8px}
+  .u,.a{padding:8px 12px;border-radius:12px;max-width:88%}
+  .u{background:#252b4d;align-self:flex-start}
+  .a{background:#2c2350;align-self:flex-end}
+  .err{color:#ff8c8c}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="orb" id="orb"></div>
+  <h1>كلّمني 🎙️</h1>
+  <p>اتكلم مع المساعد الذكي بالصوت مباشرة</p>
+  <input id="pw" type="password" placeholder="الباسورد">
+  <button id="btn">ابدأ المحادثة</button>
+  <div id="status"></div>
+  <div id="log"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let on=false,rec=null,history=[],voice=null;
+const setState=(c,t)=>{$("orb").className="orb "+c;$("status").className="";$("status").textContent=t||""};
+const add=(c,t)=>{const d=document.createElement("div");d.className=c;d.textContent=t;$("log").appendChild(d);$("log").scrollTop=1e9};
+function pickVoice(){const v=speechSynthesis.getVoices().filter(x=>x.lang.startsWith("ar"));voice=v.find(x=>x.lang==="ar-EG")||v[0]||null}
+speechSynthesis.onvoiceschanged=pickVoice;pickVoice();
+
+function speak(text){
+  return new Promise(res=>{
+    const u=new SpeechSynthesisUtterance(text);u.lang=voice?.lang||"ar-EG";if(voice)u.voice=voice;u.rate=1.0;
+    u.onend=u.onerror=res;speechSynthesis.cancel();speechSynthesis.speak(u);
+  });
+}
+function listen(){
+  if(!on)return;
+  rec=new SR();rec.lang="ar-EG";rec.interimResults=false;rec.maxAlternatives=1;
+  let got=false;
+  setState("listen","بسمعك... اتكلم");
+  rec.onresult=async e=>{got=true;const t=e.results[0][0].transcript.trim();if(t)await turn(t);else listen()};
+  rec.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){fail("لازم تسمح للمتصفح باستخدام المايك")}};
+  rec.onend=()=>{if(on&&!got)setTimeout(listen,200)};
+  try{rec.start()}catch{}
+}
+function fail(m){on=false;$("btn").textContent="ابدأ المحادثة";$("btn").className="";$("orb").className="orb";$("status").className="err";$("status").textContent=m}
+async function turn(text){
+  add("u",text);history.push({role:"user",content:text});
+  setState("think","بفكر...");
+  try{
+    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:$("pw").value,messages:history.slice(-12)})});
+    const d=await r.json();if(!r.ok)throw new Error(d.error||"حصل خطأ");
+    let reply=d.reply,end=reply.includes("[END]");reply=reply.replace("[END]","").trim();
+    history.push({role:"assistant",content:reply});add("a",reply);
+    setState("speak","بيتكلم...");await speak(reply);
+    if(end)return stop();
+    listen();
+  }catch(e){fail(e.message)}
+}
+function stop(){on=false;try{rec&&rec.abort()}catch{};speechSynthesis.cancel();$("btn").textContent="ابدأ المحادثة";$("btn").className="";setState("","خلصت المحادثة")}
+$("btn").onclick=async()=>{
+  if(on)return stop();
+  if(!SR)return fail("المتصفح مش بيدعم التعرف على الصوت. استخدم Chrome.");
+  if(!$("pw").value)return fail("اكتب الباسورد");
+  try{const s=await navigator.mediaDevices.getUserMedia({audio:true});s.getTracks().forEach(t=>t.stop())}catch{return fail("لازم تسمح للمتصفح باستخدام المايك")}
+  on=true;history=[];$("log").innerHTML="";$("btn").textContent="إنهاء";$("btn").className="stop";
+  const hello="أهلاً! أنا مساعدك الذكي. اتفضل، أقدر أساعدك في إيه؟";
+  add("a",hello);setState("speak","بيتكلم...");await speak(hello);listen();
+};
+</script>
+</body>
+</html>
