@@ -1,6 +1,7 @@
 import express from "express";
 import twilio from "twilio";
 import Anthropic from "@anthropic-ai/sdk";
+import page from "./page.js";
 
 const {
   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER,
@@ -19,7 +20,7 @@ const SYSTEM = `إنت مساعد صوتي ذكي بتتكلم مع المستخ
 const app = express();
 app.use(express.urlencoded({ extended: false }));
 app.use(express.json());
-app.use(express.static("public"));
+app.get("/", (req, res) => res.type("html").send(page));
 
 const sayOpts = { voice: VOICE, language: "ar-XA" };
 const baseUrl = (req) => `https://${req.get("x-forwarded-host") || req.get("host")}`;
